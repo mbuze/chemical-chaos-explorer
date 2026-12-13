@@ -24,6 +24,9 @@
     padding: 5px 12px; font: inherit; cursor: pointer; }
   .bar button.on { border-color: #333; }
   #common { padding: 12px 14px 0; color: #444; }
+  #common a { color: var(--muted); margin-left: 8px; font-size: 13px; }
+  #why { padding: 4px 14px 2px; color: #444; font-size: 13px; max-width: 760px; }
+  #why p { margin: 4px 0; } #why .ref { color: var(--muted); }
   #eq { padding: 2px 14px 2px; color: #444; font-variant-numeric: tabular-nums; }
   #summary { padding: 0 14px 4px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
   #eq span { margin-right: 22px; white-space: nowrap; }
@@ -43,7 +46,19 @@
 <form id="gate" autocomplete="off"><input id="pw" type="password" autofocus aria-label="password"></form>
 <div id="app">
   <div id="left">
-    <div id="common">All three: equilibrium → Hopf bifurcation → period doublings (ratios → 4.669) → chaos.</div>
+    <div id="common">All three: equilibrium → Hopf bifurcation → period doublings (ratios → 4.669) → chaos.
+      <a href="#" id="whyToggle">what is 4.669?</a></div>
+    <div id="why" hidden>
+      <p><b>Period doubling.</b> At each doubling a periodic orbit loses stability (a Floquet multiplier passes
+      through −1) and an orbit of twice the period takes over. The doublings come faster and faster and accumulate
+      at a finite μ<sub>∞</sub>; beyond it the motion is chaotic (λ<sub>1</sub> &gt; 0), with periodic windows.</p>
+      <p><b>The number.</b> The spacing between successive doublings shrinks by a fixed factor:
+      (μ<sub>k</sub> − μ<sub>k−1</sub>)/(μ<sub>k+1</sub> − μ<sub>k</sub>) → δ = 4.6692… Feigenbaum (1978) showed that δ is
+      universal: it is the same for every system whose dynamics reduce, near the cascade, to a one-dimensional map
+      with a single quadratic maximum. Strongly dissipative flows like these (one large negative Lyapunov exponent)
+      behave that way, which is why three different systems give the same number.</p>
+      <p class="ref">M. J. Feigenbaum, J. Stat. Phys. 19, 25 (1978).</p>
+    </div>
     <div class="bar" id="tabs"></div>
     <div id="eq"></div>
     <div id="summary"></div>
@@ -203,10 +218,14 @@ async function select(mu) {
   // periodic orbits at about this μ: for each level the saved orbit nearest in μ (within 2% of the range)
   const range = Math.abs(panel.diagram.mu[panel.diagram.mu.length - 1] - panel.diagram.mu[0]);
   const orbits = [];
+  // A level's orbit is shown only if that branch exists at this μ (inside the
+  // μ range of its computed points), using the nearest saved orbit (within 3%).
   for (const level of [...new Set(data.orbits.map(o => o.level))]) {
+    const all = (panel.branches || []).filter(r => r.level === level).map(r => r.mu);
+    if (!all.length || traj.mu < Math.min(...all) || traj.mu > Math.max(...all)) continue;
     const cand = data.orbits.filter(o => o.level === level);
     const best = cand.reduce((a, o) => Math.abs(o.mu - traj.mu) < Math.abs(a.mu - traj.mu) ? o : a);
-    if (Math.abs(best.mu - traj.mu) < 0.05 * range) orbits.push(best);
+    if (Math.abs(best.mu - traj.mu) < 0.03 * range) orbits.push(best);
   }
   const [x, y, z] = traj.xyz;
   const traces = [{ x, y, z, type: "scatter3d", mode: "lines", line: { color: "rgba(80,80,80,0.45)", width: 2 }, name: "simulation", hoverinfo: "skip" }];
@@ -228,6 +247,10 @@ async function select(mu) {
     (orbits.length ? orbits.map(o => `period ${2 ** o.level}: T = ${o.period.toFixed(3)}, ${o.stable ? "stable" : "unstable"}`).join(" · ") : "no computed orbit near this μ");
 }
 
+document.getElementById("whyToggle").onclick = ev => {
+  ev.preventDefault(); const w = document.getElementById("why"); w.hidden = !w.hidden;
+  ev.target.textContent = w.hidden ? "what is 4.669?" : "hide"; window.dispatchEvent(new Event("resize"));
+};
 function start() { tabs(); show(); }
 </script>
 </body>
