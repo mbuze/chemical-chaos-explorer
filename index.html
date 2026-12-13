@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Routes to chaos</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1f1f1f; --muted: #8a8a8a; --line: #e4e4e4; --accent: #d62728; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  #gate { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #gate input { width: 220px; padding: 10px 12px; font-size: 16px; border: 1px solid var(--line);
+    border-radius: 6px; outline: none; text-align: center; letter-spacing: 0.1em; }
+  #gate.bad input { border-color: var(--accent); animation: shake 0.3s; }
+  @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+  #app { display: none; height: 100%; }
+  #app.on { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  #left { display: flex; flex-direction: column; min-height: 0; }
+  #side { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .bar { display: flex; gap: 6px; padding: 12px 14px 4px; align-items: center; }
+  .bar button { border: 1px solid var(--line); background: #fff; color: var(--fg); border-radius: 5px;
+    padding: 5px 12px; font: inherit; cursor: pointer; }
+  .bar button.on { border-color: #333; }
+  #common { padding: 12px 14px 0; color: #444; }
+  #eq { padding: 2px 14px 2px; color: #444; font-variant-numeric: tabular-nums; }
+  #summary { padding: 0 14px 4px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  #eq span { margin-right: 22px; white-space: nowrap; }
+  #plot { flex: 1; min-height: 0; }
+  #legend { padding: 0 14px 12px; color: var(--muted); }
+  #phase { flex: 1; min-height: 0; }
+  #series { height: 170px; }
+  #info { padding: 6px 14px 14px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 2.2em; }
+  #info b { color: var(--fg); font-weight: 600; }
+  @media (max-width: 900px) {
+    #app.on { grid-template-columns: 1fr; height: auto; }
+    #left { height: 80vh; } #side { border-left: 0; border-top: 1px solid var(--line); min-height: 80vh; }
+  }
+</style>
+</head>
+<body>
+<form id="gate" autocomplete="off"><input id="pw" type="password" autofocus aria-label="password"></form>
+<div id="app">
+  <div id="left">
+    <div id="common">All three: equilibrium → Hopf bifurcation → period doublings (ratios → 4.669) → chaos.</div>
+    <div class="bar" id="tabs"></div>
+    <div id="eq"></div>
+    <div id="summary"></div>
+    <div id="plot"></div>
+    <div id="legend">grey: local maxima of z from simulation · lines: periodic orbits by continuation (solid stable, dashed unstable) · ◆ Hopf · ● period doubling · tap a value of μ</div>
+  </div>
+  <div id="side">
+    <div class="bar"><span id="title" style="color:#666"></span></div>
+    <div id="phase"></div>
+    <div id="series"></div>
+    <div id="info"></div>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<script>
+const SALT = "Ly2szzmcUTnskhMSShsr4Q==", ITER = 600000;
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+let KEY = null, DATA = null;
+async function deriveKey(pw) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt: b64(SALT), iterations: ITER, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+}
+async function decrypt(url) {
+  const buf = new Uint8Array(await (await fetch(url, { cache: url.endsWith("data.bin") ? "no-store" : "default" })).arrayBuffer());
+  return crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, KEY, buf.slice(12));
+}
+const cache = {};
+async function loadFile(name) {
+  if (window.__FILES__) return window.__FILES__[name];
+  if (!cache[name]) cache[name] = decrypt("d/" + DATA.files[name]).then(b => JSON.parse(new TextDecoder().decode(b)));
+  return cache[name];
+}
+document.getElementById("gate").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const gate = document.getElementById("gate");
+  try {
+    KEY = await deriveKey(document.getElementById("pw").value);
+    DATA = JSON.parse(new TextDecoder().decode(await decrypt("d/data.bin")));
+  } catch (e) { gate.classList.remove("bad"); void gate.offsetWidth; gate.classList.add("bad"); return; }
+  gate.remove(); document.getElementById("app").classList.add("on"); start();
+});
+
+const LEVEL_COLOURS = ["#257de0", "#f47230", "#00b894", "#6a4ce2", "#ec4647"];
+let current = 0, selectedMu = null;
+
+function tabs() {
+  const bar = document.getElementById("tabs");
+  DATA.panels.forEach((p, i) => {
+    const b = document.createElement("button"); b.innerHTML = "CS<sub>" + p.system + "</sub>";
+    if (i === 0) b.classList.add("on");
+    b.onclick = () => { current = i; selectedMu = null; bar.querySelectorAll("button").forEach((x, j) => x.classList.toggle("on", j === i)); show(); };
+    bar.appendChild(b);
+  });
+}
+
+function branchTraces(panel) {
+  const traces = [];
+  if (!panel.branches) return traces;
+  const levels = [...new Set(panel.branches.map(r => r.level))];
+  for (const level of levels) {
+    const rows = panel.branches.filter(r => r.level === level);
+    const k = Math.max(...rows.map(r => r.zmax.length));
+    const colour = LEVEL_COLOURS[level % LEVEL_COLOURS.length];
+    for (let j = 0; j < k; j++) {
+      // split into stable / unstable runs
+      let run = null, first = j === 0;
+      rows.forEach(r => {
+        if (r.zmax.length !== k) return;
+        const st = r.stable === null ? "unstable" : (r.stable ? "stable" : "unstable");
+        if (!run || run.st !== st) {
+          if (run) { run.x.push(r.mu); run.y.push(r.zmax[j]); }
+          run = { st, x: [], y: [] };
+          traces.push({ x: run.x, y: run.y, xaxis: "x", yaxis: "y", mode: "lines", hoverinfo: "skip",
+            line: { color: colour, width: 1.6, dash: st === "stable" ? "solid" : "dash" },
+            name: `period ${2 ** level}`, legendgroup: "L" + level, showlegend: first });
+          first = false;
+        }
+        run.x.push(r.mu); run.y.push(r.zmax[j]);
+      });
+    }
+  }
+  return traces;
+}
+
+function show() {
+  const panel = DATA.panels[current];
+  document.getElementById("eq").innerHTML = panel.equation.map(e => `<span>${e}</span>`).join("");
+  document.getElementById("summary").textContent = panel.summary || "";
+  const traces = [];
+  if (panel.diagram) traces.push({ x: panel.diagram.mu, y: panel.diagram.z, type: "scattergl", mode: "markers",
+    marker: { size: 1.6, color: "rgba(60,60,60,0.35)" }, name: "simulation", hoverinfo: "skip", xaxis: "x", yaxis: "y", showlegend: false });
+  if (panel.equilibrium) {
+    for (const st of [true, false]) {
+      const rows = panel.equilibrium.filter(r => r.stable === st);
+      traces.push({ x: rows.map(r => r.mu), y: rows.map(r => r.z), mode: "lines", xaxis: "x", yaxis: "y", hoverinfo: "skip",
+        line: { color: "#999", width: 1.4, dash: st ? "solid" : "dash" }, showlegend: false });
+    }
+  }
+  traces.push(...branchTraces(panel));
+  if (panel.hopf) traces.push({ x: [panel.hopf.mu], y: [panel.hopf.x[2]], mode: "markers", xaxis: "x", yaxis: "y",
+    marker: { symbol: "diamond", size: 10, color: "#111" }, showlegend: false,
+    hovertemplate: "Hopf μ = %{x:.6f}<extra></extra>" });
+  if (panel.doublings && panel.branches) {
+    const pts = panel.doublings.map(d => {
+      const near = panel.branches.filter(r => r.level === d.level - 1).reduce((a, r) => Math.abs(r.mu - d.mu) < Math.abs(a.mu - d.mu) ? r : a);
+      return { x: d.mu, y: near.zmax[near.zmax.length - 1], level: d.level };
+    });
+    traces.push({ x: pts.map(p => p.x), y: pts.map(p => p.y), mode: "markers", xaxis: "x", yaxis: "y",
+      marker: { size: 8, color: "#111", line: { color: "#fff", width: 1.5 } }, showlegend: false,
+      hovertemplate: "period doubling μ = %{x:.7f}<extra></extra>" });
+  }
+  if (panel.lyap) traces.push({ x: panel.lyap.map(r => r[0]), y: panel.lyap.map(r => r[1]), mode: "lines+markers", xaxis: "x", yaxis: "y2",
+    line: { color: "#333", width: 1.2 }, marker: { size: 3 }, showlegend: false, hovertemplate: "μ = %{x:.4f}, λ₁ = %{y:.4f}<extra></extra>" });
+  // Invisible column of tap targets: one per simulated μ.
+  if (panel.diagram) {
+    const mus = [...new Set(panel.diagram.mu)];
+    const median = [...panel.diagram.z].sort((a, b) => a - b)[Math.floor(panel.diagram.z.length / 2)];
+    traces.push({ x: mus, y: mus.map(() => median), mode: "markers", xaxis: "x", yaxis: "y", showlegend: false,
+      marker: { size: 40, color: "rgba(0,0,0,0)" }, hovertemplate: "μ = %{x:.4f}<extra>tap</extra>" });
+  }
+  // z range from the 0.5–99.5% quantiles of the simulated maxima (CS₂'s band
+  // near escape reaches z ~ 2000 and would flatten the cascade).
+  let zRange = null, muRange = null;
+  if (panel.diagram) { const m = panel.diagram.mu; const a = Math.min(...m), b = Math.max(...m), pad = 0.02 * (b - a); muRange = [a - pad, b + pad]; }
+  if (panel.diagram) {
+    const zs = [...panel.diagram.z].sort((a, b) => a - b), q = f => zs[Math.floor(f * (zs.length - 1))];
+    const lo = q(0.005), hi = q(0.995), pad = 0.06 * (hi - lo);
+    zRange = [lo - pad, hi + pad];
+  }
+  const shapes = selectedMu === null ? [] : [{ type: "line", x0: selectedMu, x1: selectedMu, yref: "paper", y0: 0, y1: 1,
+    line: { color: "#d62728", width: 1 } }];
+  shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: "y2", y0: 0, y1: 0, line: { color: "#bbb", width: 1, dash: "dot" } });
+  Plotly.react("plot", traces, {
+    margin: { l: 58, r: 14, t: 6, b: 44 }, hovermode: "closest", dragmode: false, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    grid: { rows: 2, columns: 1, roworder: "top to bottom" },
+    xaxis: { title: "μ", gridcolor: "#eee", zeroline: false, anchor: "y2", range: muRange },
+    yaxis: { title: "z (local maxima)", gridcolor: "#eee", zeroline: false, domain: [0.3, 1], range: zRange },
+    yaxis2: { title: "λ₁", gridcolor: "#eee", zeroline: false, domain: [0, 0.24] },
+    legend: { orientation: "h", y: 1.07, x: 0 }, shapes,
+  }, { displayModeBar: false, responsive: true });
+  const el = document.getElementById("plot");
+  el.removeAllListeners && el.removeAllListeners("plotly_click");
+  el.on("plotly_click", ev => select(ev.points[0].x));
+  if (selectedMu === null && panel.diagram) {
+    const mus = [...new Set(panel.diagram.mu)]; select(mus[Math.floor(mus.length * 0.75)]);
+  }
+}
+
+async function select(mu) {
+  const panel = DATA.panels[current];
+  selectedMu = mu;
+  show();
+  const data = await loadFile(panel.orbits_file || ("traj_CS" + panel.system));
+  if (!data.trajectories.length) return;
+  const traj = data.trajectories.reduce((a, t) => Math.abs(t.mu - mu) < Math.abs(a.mu - mu) ? t : a);
+  // periodic orbits at about this μ: for each level the saved orbit nearest in μ (within 2% of the range)
+  const range = Math.abs(panel.diagram.mu[panel.diagram.mu.length - 1] - panel.diagram.mu[0]);
+  const orbits = [];
+  for (const level of [...new Set(data.orbits.map(o => o.level))]) {
+    const cand = data.orbits.filter(o => o.level === level);
+    const best = cand.reduce((a, o) => Math.abs(o.mu - traj.mu) < Math.abs(a.mu - traj.mu) ? o : a);
+    if (Math.abs(best.mu - traj.mu) < 0.05 * range) orbits.push(best);
+  }
+  const [x, y, z] = traj.xyz;
+  const traces = [{ x, y, z, type: "scatter3d", mode: "lines", line: { color: "rgba(80,80,80,0.45)", width: 2 }, name: "simulation", hoverinfo: "skip" }];
+  for (const o of orbits) traces.push({ x: o.xyz[0], y: o.xyz[1], z: o.xyz[2], type: "scatter3d", mode: "lines",
+    line: { color: LEVEL_COLOURS[o.level % LEVEL_COLOURS.length], width: o.stable ? 5 : 3, dash: o.stable ? "solid" : "dash" },
+    name: `period ${2 ** o.level}${o.stable ? "" : " (unstable)"}`, hoverinfo: "skip" });
+  Plotly.react("phase", traces, {
+    margin: { l: 0, r: 0, t: 0, b: 0 }, paper_bgcolor: "rgba(0,0,0,0)", showlegend: true, legend: { x: 0, y: 1 },
+    scene: { xaxis: { title: "x" }, yaxis: { title: "y" }, zaxis: { title: "z" }, aspectmode: "cube" },
+  }, { displayModeBar: false, responsive: true });
+  const t = z.map((_, i) => i * 0.05);
+  Plotly.react("series", [{ x: t, y: z, mode: "lines", line: { color: "#555", width: 1 }, hoverinfo: "skip" }], {
+    margin: { l: 58, r: 14, t: 4, b: 34 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", showlegend: false,
+    xaxis: { title: "t", gridcolor: "#eee", zeroline: false }, yaxis: { title: "z", gridcolor: "#eee", zeroline: false },
+  }, { displayModeBar: false, responsive: true });
+  const lyap = panel.lyap ? panel.lyap.reduce((a, r) => Math.abs(r[0] - traj.mu) < Math.abs(a[0] - traj.mu) ? r : a) : null;
+  document.getElementById("title").innerHTML = `CS<sub>${panel.system}</sub> · μ = <b>${traj.mu.toFixed(4)}</b>`;
+  document.getElementById("info").innerHTML = (lyap ? `λ₁ ≈ <b>${lyap[1].toFixed(3)}</b> (μ = ${lyap[0].toFixed(3)}) · ` : "") +
+    (orbits.length ? orbits.map(o => `period ${2 ** o.level}: T = ${o.period.toFixed(3)}, ${o.stable ? "stable" : "unstable"}`).join(" · ") : "no computed orbit near this μ");
+}
+
+function start() { tabs(); show(); }
+</script>
+</body>
+</html>
