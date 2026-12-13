@@ -97,13 +97,18 @@ async function loadFile(name) {
   if (!cache[name]) cache[name] = decrypt("d/" + DATA.files[name]).then(b => JSON.parse(new TextDecoder().decode(b)));
   return cache[name];
 }
+let unlocking = false;
 document.getElementById("gate").addEventListener("submit", async ev => {
   ev.preventDefault();
+  // One attempt at a time: the key derivation takes about a second, and a
+  // second Enter meanwhile used to start the app twice (duplicate tabs).
+  if (unlocking) return;
+  unlocking = true;
   const gate = document.getElementById("gate");
   try {
     KEY = await deriveKey(document.getElementById("pw").value);
     DATA = JSON.parse(new TextDecoder().decode(await decrypt("d/data.bin")));
-  } catch (e) { gate.classList.remove("bad"); void gate.offsetWidth; gate.classList.add("bad"); return; }
+  } catch (e) { unlocking = false; gate.classList.remove("bad"); void gate.offsetWidth; gate.classList.add("bad"); return; }
   gate.remove(); document.getElementById("app").classList.add("on"); start();
 });
 
