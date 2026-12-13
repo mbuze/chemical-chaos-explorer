@@ -52,11 +52,16 @@
       <p><b>Period doubling.</b> At each doubling a periodic orbit loses stability (a Floquet multiplier passes
       through −1) and an orbit of twice the period takes over. The doublings come faster and faster and accumulate
       at a finite μ<sub>∞</sub>; beyond it the motion is chaotic (λ<sub>1</sub> &gt; 0), with periodic windows.</p>
-      <p><b>The number.</b> The spacing between successive doublings shrinks by a fixed factor:
+      <p><b>The number.</b> With μ<sub>k</sub> the k-th doubling, the spacing between successive doublings shrinks by a fixed factor:
       (μ<sub>k</sub> − μ<sub>k−1</sub>)/(μ<sub>k+1</sub> − μ<sub>k</sub>) → δ = 4.6692… Feigenbaum (1978) showed that δ is
       universal: it is the same for every system whose dynamics reduce, near the cascade, to a one-dimensional map
       with a single quadratic maximum. Strongly dissipative flows like these (one large negative Lyapunov exponent)
-      behave that way, which is why three different systems give the same number.</p>
+      behave that way, which is why three different systems give the same number. The ratios below are computed
+      from the located doublings; the first few differ from δ, and the approach is from below for CS<sub>9</sub> and
+      CS<sub>19</sub>, from above for CS<sub>2</sub>. Extrapolating the geometric shrinking gives the accumulation point
+      μ<sub>∞</sub>, where the cascade ends and chaos begins: above μ<sub>∞</sub> for CS<sub>9</sub> and CS<sub>19</sub>
+      (μ increasing), below it for CS<sub>2</sub> (μ decreasing).</p>
+      <div id="ratios" style="height:200px; max-width:520px"></div>
       <p class="ref">M. J. Feigenbaum, J. Stat. Phys. 19, 25 (1978).</p>
     </div>
     <div class="bar" id="tabs"></div>
@@ -247,8 +252,22 @@ async function select(mu) {
     (orbits.length ? orbits.map(o => `period ${2 ** o.level}: T = ${o.period.toFixed(3)}, ${o.stable ? "stable" : "unstable"}`).join(" · ") : "no computed orbit near this μ");
 }
 
+function ratioPlot() {
+  const colours = ["#257de0", "#f47230", "#00b894"];
+  const traces = DATA.panels.filter(p => p.ratios).map((p, i) => ({
+    x: p.ratios.map((_, k) => k + 1), y: p.ratios, mode: "lines+markers", name: "CS" + p.system,
+    line: { color: colours[i], width: 1.6 }, marker: { size: 7 }, hovertemplate: `CS${p.system}: δ%{x} = %{y:.3f}<extra></extra>` }));
+  Plotly.react("ratios", traces, {
+    margin: { l: 46, r: 10, t: 6, b: 36 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    xaxis: { title: "k", dtick: 1, gridcolor: "#eee", zeroline: false }, yaxis: { title: "δₖ", gridcolor: "#eee", zeroline: false },
+    legend: { orientation: "h", y: 1.18, x: 0 },
+    shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: 4.6692, y1: 4.6692, line: { color: "#999", dash: "dash", width: 1 } }],
+    annotations: [{ xref: "paper", x: 1, y: 4.6692, text: "4.6692", showarrow: false, xanchor: "right", yanchor: "bottom", font: { size: 11, color: "#777" } }],
+  }, { displayModeBar: false, responsive: true });
+}
 document.getElementById("whyToggle").onclick = ev => {
   ev.preventDefault(); const w = document.getElementById("why"); w.hidden = !w.hidden;
+  if (!w.hidden) ratioPlot();
   ev.target.textContent = w.hidden ? "what is 4.669?" : "hide"; window.dispatchEvent(new Event("resize"));
 };
 function start() { tabs(); show(); }
